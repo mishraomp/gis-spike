@@ -1,0 +1,1098 @@
+openapi: 3.0.3
+info:
+  title: Protected Lands GIS API
+  description: |
+    RESTful API for managing protected land areas with spatial database support.
+    
+    **OGC API - Features Compliance**: This API implements OGC API - Features Part 1 (Core) and Part 2 (CRS) standards for interoperability with GIS systems.
+    
+    **Authentication**: OAuth 2.0/OIDC via Keycloak. Include `Authorization: Bearer <token>` header for protected endpoints.
+    
+    **Spatial Data Format**: GeoJSON (RFC 7946) with WGS84 coordinate system (SRID 4326).
+  version: 1.0.0
+  contact:
+    name: API Support
+    email: support@example.com
+  license:
+    name: MIT
+    url: https://opensource.org/licenses/MIT
+
+servers:
+  - url: http://localhost:3000
+    description: Development server
+  - url: https://api-staging.example.com
+    description: Staging server
+  - url: https://api.example.com
+    description: Production server
+
+tags:
+  - name: OGC API - Features
+    description: OGC API - Features compliant endpoints (landing page, conformance, collections)
+  - name: Protected Areas
+    description: CRUD operations for protected land areas
+  - name: Statistics
+    description: Aggregate statistics and analytics
+  - name: Authentication
+    description: User authentication and authorization
+  - name: Users
+    description: User management (admin only)
+
+paths:
+  # ==================== OGC API - Features Endpoints ====================
+  
+  /:
+    get:
+      tags:
+        - OGC API - Features
+      summary: Landing page
+      description: |
+        OGC API - Features landing page providing links to main resources.
+        
+        **OGC Conformance**: `http://www.opengis.net/spec/ogcapi-features-1/1.0/conf/core`
+      operationId: getLandingPage
+      security: []
+      responses:
+        '200':
+          description: Landing page with links
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LandingPage'
+              example:
+                title: Protected Lands GIS API
+                description: API for managing protected land areas
+                links:
+                  - href: 'http://localhost:3000/'
+                    rel: self
+                    type: application/json
+                    title: This document
+                  - href: 'http://localhost:3000/api'
+                    rel: service-desc
+                    type: application/vnd.oai.openapi+json;version=3.0
+                    title: API definition
+                  - href: 'http://localhost:3000/conformance'
+                    rel: conformance
+                    type: application/json
+                    title: Conformance declaration
+                  - href: 'http://localhost:3000/collections'
+                    rel: data
+                    type: application/json
+                    title: Collections
+
+  /conformance:
+    get:
+      tags:
+        - OGC API - Features
+      summary: Conformance declaration
+      description: |
+        Lists OGC API conformance classes implemented by this API.
+        
+        **Conformance Classes**:
+        - Core: `http://www.opengis.net/spec/ogcapi-features-1/1.0/conf/core`
+        - GeoJSON: `http://www.opengis.net/spec/ogcapi-features-1/1.0/conf/geojson`
+        - CRS: `http://www.opengis.net/spec/ogcapi-features-2/1.0/conf/crs`
+      operationId: getConformance
+      security: []
+      responses:
+        '200':
+          description: Conformance classes
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Conformance'
+              example:
+                conformsTo:
+                  - 'http://www.opengis.net/spec/ogcapi-features-1/1.0/conf/core'
+                  - 'http://www.opengis.net/spec/ogcapi-features-1/1.0/conf/geojson'
+                  - 'http://www.opengis.net/spec/ogcapi-features-2/1.0/conf/crs'
+
+  /collections:
+    get:
+      tags:
+        - OGC API - Features
+      summary: List collections
+      description: Lists all available feature collections
+      operationId: getCollections
+      security: []
+      responses:
+        '200':
+          description: Collections list
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Collections'
+              example:
+                links:
+                  - href: 'http://localhost:3000/collections'
+                    rel: self
+                    type: application/json
+                collections:
+                  - id: protected-areas
+                    title: Protected Land Areas
+                    description: Spatial data for protected land areas including national parks, wildlife sanctuaries, and marine reserves
+                    extent:
+                      spatial:
+                        bbox: [[-180, -90, 180, 90]]
+                        crs: 'http://www.opengis.net/def/crs/OGC/1.3/CRS84'
+                    links:
+                      - href: 'http://localhost:3000/collections/protected-areas'
+                        rel: self
+                        type: application/json
+                      - href: 'http://localhost:3000/collections/protected-areas/items'
+                        rel: items
+                        type: application/geo+json
+
+  /collections/{collectionId}:
+    get:
+      tags:
+        - OGC API - Features
+      summary: Get collection metadata
+      description: Returns metadata for a specific collection
+      operationId: getCollection
+      security: []
+      parameters:
+        - name: collectionId
+          in: path
+          required: true
+          schema:
+            type: string
+          example: protected-areas
+      responses:
+        '200':
+          description: Collection metadata
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Collection'
+        '404':
+          description: Collection not found
+
+  /collections/{collectionId}/items:
+    get:
+      tags:
+        - OGC API - Features
+        - Protected Areas
+      summary: Get features from collection
+      description: |
+        Returns features from the specified collection with optional filtering.
+        
+        **OGC Parameters**:
+        - `bbox`: Bounding box filter [minLon, minLat, maxLon, maxLat]
+        - `limit`: Maximum number of features (default 10, max 10000)
+        - `offset`: Pagination offset (default 0)
+        - `crs`: Coordinate reference system (default WGS84)
+        
+        **Custom Parameters** (non-OGC):
+        - `search`: Search by name or description
+        - `protectionType`: Filter by protection type
+        - `protectionStatus`: Filter by status
+      operationId: getFeatures
+      security: []
+      parameters:
+        - name: collectionId
+          in: path
+          required: true
+          schema:
+            type: string
+          example: protected-areas
+        - name: bbox
+          in: query
+          description: Bounding box [minLon, minLat, maxLon, maxLat]
+          schema:
+            type: array
+            items:
+              type: number
+            minItems: 4
+            maxItems: 4
+          example: [-180, -90, 180, 90]
+        - name: limit
+          in: query
+          description: Maximum number of features to return
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 10000
+            default: 10
+          example: 100
+        - name: offset
+          in: query
+          description: Pagination offset
+          schema:
+            type: integer
+            minimum: 0
+            default: 0
+          example: 0
+        - name: crs
+          in: query
+          description: Coordinate reference system
+          schema:
+            type: string
+            default: 'http://www.opengis.net/def/crs/OGC/1.3/CRS84'
+          example: 'http://www.opengis.net/def/crs/OGC/1.3/CRS84'
+        - name: search
+          in: query
+          description: Search by name or description (case-insensitive)
+          schema:
+            type: string
+          example: Yellowstone
+        - name: protectionType
+          in: query
+          description: Filter by protection type
+          schema:
+            $ref: '#/components/schemas/ProtectionType'
+        - name: protectionStatus
+          in: query
+          description: Filter by protection status
+          schema:
+            $ref: '#/components/schemas/ProtectionStatus'
+      responses:
+        '200':
+          description: GeoJSON FeatureCollection
+          headers:
+            Content-Type:
+              schema:
+                type: string
+                default: application/geo+json
+          content:
+            application/geo+json:
+              schema:
+                $ref: '#/components/schemas/FeatureCollection'
+              example:
+                type: FeatureCollection
+                numberMatched: 1
+                numberReturned: 1
+                timeStamp: '2025-10-19T12:00:00Z'
+                links:
+                  - href: 'http://localhost:3000/collections/protected-areas/items?offset=0&limit=10'
+                    rel: self
+                    type: application/geo+json
+                  - href: 'http://localhost:3000/collections/protected-areas'
+                    rel: collection
+                    type: application/json
+                features:
+                  - type: Feature
+                    id: '550e8400-e29b-41d4-a716-446655440000'
+                    geometry:
+                      type: MultiPolygon
+                      coordinates:
+                        - [[[-111.1, 44.1], [-109.9, 44.1], [-109.9, 45.1], [-111.1, 45.1], [-111.1, 44.1]]]
+                    properties:
+                      name: Yellowstone National Park
+                      description: First national park in the world
+                      protectionType: NATIONAL_PARK
+                      protectionStatus: ACTIVE
+                      areaSqKm: 8991.0
+                      establishedDate: '1872-03-01'
+                      managingAuthority: National Park Service
+                      createdAt: '2025-01-01T00:00:00Z'
+                      updatedAt: '2025-01-01T00:00:00Z'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          description: Collection not found
+    
+    post:
+      tags:
+        - OGC API - Features
+        - Protected Areas
+      summary: Create new protected area
+      description: Creates a new protected area feature (admin only)
+      operationId: createFeature
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: collectionId
+          in: path
+          required: true
+          schema:
+            type: string
+          example: protected-areas
+      requestBody:
+        required: true
+        content:
+          application/geo+json:
+            schema:
+              $ref: '#/components/schemas/ProtectedAreaInput'
+            example:
+              type: Feature
+              geometry:
+                type: MultiPolygon
+                coordinates:
+                  - [[[-111.1, 44.1], [-109.9, 44.1], [-109.9, 45.1], [-111.1, 45.1], [-111.1, 44.1]]]
+              properties:
+                name: New Protected Area
+                description: Description of the area
+                protectionType: NATIONAL_PARK
+                protectionStatus: ACTIVE
+                establishedDate: '2025-01-01'
+                managingAuthority: Example Authority
+                legalReference: Law 123/2025
+      responses:
+        '201':
+          description: Feature created successfully
+          headers:
+            Location:
+              schema:
+                type: string
+              description: URI of the created feature
+          content:
+            application/geo+json:
+              schema:
+                $ref: '#/components/schemas/Feature'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /collections/{collectionId}/items/{featureId}:
+    get:
+      tags:
+        - OGC API - Features
+        - Protected Areas
+      summary: Get single feature
+      description: Returns a single feature by ID
+      operationId: getFeature
+      security: []
+      parameters:
+        - name: collectionId
+          in: path
+          required: true
+          schema:
+            type: string
+          example: protected-areas
+        - name: featureId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+          example: '550e8400-e29b-41d4-a716-446655440000'
+      responses:
+        '200':
+          description: GeoJSON Feature
+          content:
+            application/geo+json:
+              schema:
+                $ref: '#/components/schemas/Feature'
+        '404':
+          description: Feature not found
+    
+    patch:
+      tags:
+        - Protected Areas
+      summary: Update protected area
+      description: Updates an existing protected area (admin only)
+      operationId: updateFeature
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: collectionId
+          in: path
+          required: true
+          schema:
+            type: string
+          example: protected-areas
+        - name: featureId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+          example: '550e8400-e29b-41d4-a716-446655440000'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ProtectedAreaUpdate'
+            example:
+              name: Updated Name
+              description: Updated description
+              protectionStatus: DECOMMISSIONED
+      responses:
+        '200':
+          description: Feature updated successfully
+          content:
+            application/geo+json:
+              schema:
+                $ref: '#/components/schemas/Feature'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: Feature not found
+    
+    delete:
+      tags:
+        - Protected Areas
+      summary: Delete protected area
+      description: Deletes a protected area (admin only)
+      operationId: deleteFeature
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: collectionId
+          in: path
+          required: true
+          schema:
+            type: string
+          example: protected-areas
+        - name: featureId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+          example: '550e8400-e29b-41d4-a716-446655440000'
+      responses:
+        '204':
+          description: Feature deleted successfully
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: Feature not found
+
+  # ==================== Statistics Endpoints ====================
+  
+  /collections/{collectionId}/statistics:
+    get:
+      tags:
+        - Statistics
+      summary: Get collection statistics
+      description: Returns aggregate statistics for the collection
+      operationId: getStatistics
+      security: []
+      parameters:
+        - name: collectionId
+          in: path
+          required: true
+          schema:
+            type: string
+          example: protected-areas
+      responses:
+        '200':
+          description: Statistics
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Statistics'
+              example:
+                total: 150
+                totalArea: 125000.50
+                byType:
+                  - type: NATIONAL_PARK
+                    count: 45
+                    totalArea: 75000.0
+                  - type: WILDLIFE_SANCTUARY
+                    count: 60
+                    totalArea: 35000.0
+                  - type: MARINE_RESERVE
+                    count: 45
+                    totalArea: 15000.5
+                byStatus:
+                  - status: ACTIVE
+                    count: 140
+                  - status: PROPOSED
+                    count: 8
+                  - status: DECOMMISSIONED
+                    count: 2
+
+  # ==================== Authentication Endpoints ====================
+  
+  /api/auth/login:
+    post:
+      tags:
+        - Authentication
+      summary: User login
+      description: Authenticate user and return JWT tokens
+      operationId: login
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LoginRequest'
+            example:
+              email: admin@example.com
+              password: Admin123!@#
+      responses:
+        '200':
+          description: Login successful
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LoginResponse'
+              example:
+                accessToken: eyJhbGciOiJSUzI1NiIsInR5cCI6IkpXVCJ9...
+                refreshToken: eyJhbGciOiJSUzI1NiIsInR5cCI6IkpXVCJ9...
+                expiresIn: 3600
+                user:
+                  id: '550e8400-e29b-41d4-a716-446655440000'
+                  email: admin@example.com
+                  fullName: Admin User
+                  role: ADMIN
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /api/auth/refresh:
+    post:
+      tags:
+        - Authentication
+      summary: Refresh access token
+      description: Exchange refresh token for new access token
+      operationId: refreshToken
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RefreshRequest'
+            example:
+              refreshToken: eyJhbGciOiJSUzI1NiIsInR5cCI6IkpXVCJ9...
+      responses:
+        '200':
+          description: Token refreshed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TokenResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /api/auth/logout:
+    post:
+      tags:
+        - Authentication
+      summary: User logout
+      description: Invalidate user session
+      operationId: logout
+      security:
+        - bearerAuth: []
+      responses:
+        '204':
+          description: Logout successful
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  # ==================== User Management Endpoints (Future) ====================
+  
+  /api/users:
+    get:
+      tags:
+        - Users
+      summary: List users
+      description: List all users (admin only)
+      operationId: listUsers
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Users list
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/User'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+# ==================== Components ====================
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: 'JWT token from Keycloak (Authorization: Bearer <token>)'
+
+  responses:
+    BadRequest:
+      description: Bad request - invalid input
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            error: Bad Request
+            message: Validation failed
+            statusCode: 400
+            details:
+              - field: name
+                message: Name is required
+    
+    Unauthorized:
+      description: Unauthorized - authentication required
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            error: Unauthorized
+            message: Authentication required
+            statusCode: 401
+    
+    Forbidden:
+      description: Forbidden - insufficient permissions
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            error: Forbidden
+            message: Admin role required
+            statusCode: 403
+
+  schemas:
+    # ==================== OGC API Schemas ====================
+    
+    LandingPage:
+      type: object
+      required:
+        - title
+        - links
+      properties:
+        title:
+          type: string
+        description:
+          type: string
+        links:
+          type: array
+          items:
+            $ref: '#/components/schemas/Link'
+    
+    Conformance:
+      type: object
+      required:
+        - conformsTo
+      properties:
+        conformsTo:
+          type: array
+          items:
+            type: string
+            format: uri
+    
+    Collections:
+      type: object
+      required:
+        - links
+        - collections
+      properties:
+        links:
+          type: array
+          items:
+            $ref: '#/components/schemas/Link'
+        collections:
+          type: array
+          items:
+            $ref: '#/components/schemas/Collection'
+    
+    Collection:
+      type: object
+      required:
+        - id
+        - links
+      properties:
+        id:
+          type: string
+        title:
+          type: string
+        description:
+          type: string
+        extent:
+          $ref: '#/components/schemas/Extent'
+        links:
+          type: array
+          items:
+            $ref: '#/components/schemas/Link'
+    
+    Extent:
+      type: object
+      properties:
+        spatial:
+          type: object
+          properties:
+            bbox:
+              type: array
+              items:
+                type: array
+                items:
+                  type: number
+                minItems: 4
+                maxItems: 4
+            crs:
+              type: string
+              format: uri
+              default: 'http://www.opengis.net/def/crs/OGC/1.3/CRS84'
+    
+    Link:
+      type: object
+      required:
+        - href
+      properties:
+        href:
+          type: string
+          format: uri
+        rel:
+          type: string
+        type:
+          type: string
+        title:
+          type: string
+    
+    # ==================== GeoJSON Schemas ====================
+    
+    FeatureCollection:
+      type: object
+      required:
+        - type
+        - features
+      properties:
+        type:
+          type: string
+          enum:
+            - FeatureCollection
+        numberMatched:
+          type: integer
+          description: Total number of features matching the query
+        numberReturned:
+          type: integer
+          description: Number of features in this response
+        timeStamp:
+          type: string
+          format: date-time
+        links:
+          type: array
+          items:
+            $ref: '#/components/schemas/Link'
+        features:
+          type: array
+          items:
+            $ref: '#/components/schemas/Feature'
+    
+    Feature:
+      type: object
+      required:
+        - type
+        - id
+        - geometry
+        - properties
+      properties:
+        type:
+          type: string
+          enum:
+            - Feature
+        id:
+          type: string
+          format: uuid
+        geometry:
+          $ref: '#/components/schemas/MultiPolygon'
+        properties:
+          $ref: '#/components/schemas/ProtectedAreaProperties'
+    
+    MultiPolygon:
+      type: object
+      required:
+        - type
+        - coordinates
+      properties:
+        type:
+          type: string
+          enum:
+            - MultiPolygon
+        coordinates:
+          type: array
+          items:
+            type: array
+            items:
+              type: array
+              items:
+                type: array
+                items:
+                  type: number
+                minItems: 2
+                maxItems: 3
+              minItems: 4
+    
+    # ==================== Protected Area Schemas ====================
+    
+    ProtectedAreaProperties:
+      type: object
+      required:
+        - name
+        - protectionType
+        - protectionStatus
+      properties:
+        name:
+          type: string
+          minLength: 3
+          maxLength: 255
+        description:
+          type: string
+          maxLength: 10000
+        protectionType:
+          $ref: '#/components/schemas/ProtectionType'
+        protectionStatus:
+          $ref: '#/components/schemas/ProtectionStatus'
+        areaSqKm:
+          type: number
+          format: float
+          minimum: 0
+          description: Area in square kilometers (auto-calculated)
+        establishedDate:
+          type: string
+          format: date
+        managingAuthority:
+          type: string
+          maxLength: 255
+        legalReference:
+          type: string
+          maxLength: 255
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+    
+    ProtectedAreaInput:
+      type: object
+      required:
+        - type
+        - geometry
+        - properties
+      properties:
+        type:
+          type: string
+          enum:
+            - Feature
+        geometry:
+          $ref: '#/components/schemas/MultiPolygon'
+        properties:
+          type: object
+          required:
+            - name
+            - protectionType
+          properties:
+            name:
+              type: string
+              minLength: 3
+              maxLength: 255
+            description:
+              type: string
+              maxLength: 10000
+            protectionType:
+              $ref: '#/components/schemas/ProtectionType'
+            protectionStatus:
+              $ref: '#/components/schemas/ProtectionStatus'
+            establishedDate:
+              type: string
+              format: date
+            managingAuthority:
+              type: string
+              maxLength: 255
+            legalReference:
+              type: string
+              maxLength: 255
+    
+    ProtectedAreaUpdate:
+      type: object
+      properties:
+        name:
+          type: string
+          minLength: 3
+          maxLength: 255
+        description:
+          type: string
+          maxLength: 10000
+        protectionType:
+          $ref: '#/components/schemas/ProtectionType'
+        protectionStatus:
+          $ref: '#/components/schemas/ProtectionStatus'
+        geometry:
+          $ref: '#/components/schemas/MultiPolygon'
+        establishedDate:
+          type: string
+          format: date
+        managingAuthority:
+          type: string
+          maxLength: 255
+        legalReference:
+          type: string
+          maxLength: 255
+    
+    ProtectionType:
+      type: string
+      enum:
+        - NATIONAL_PARK
+        - WILDLIFE_SANCTUARY
+        - MARINE_RESERVE
+        - NATURE_RESERVE
+        - CONSERVATION_AREA
+        - PROTECTED_LANDSCAPE
+        - HABITAT_SPECIES_MANAGEMENT
+    
+    ProtectionStatus:
+      type: string
+      enum:
+        - ACTIVE
+        - PROPOSED
+        - DECOMMISSIONED
+    
+    # ==================== Statistics Schemas ====================
+    
+    Statistics:
+      type: object
+      properties:
+        total:
+          type: integer
+          description: Total number of protected areas
+        totalArea:
+          type: number
+          format: float
+          description: Total area in square kilometers
+        byType:
+          type: array
+          items:
+            type: object
+            properties:
+              type:
+                $ref: '#/components/schemas/ProtectionType'
+              count:
+                type: integer
+              totalArea:
+                type: number
+                format: float
+        byStatus:
+          type: array
+          items:
+            type: object
+            properties:
+              status:
+                $ref: '#/components/schemas/ProtectionStatus'
+              count:
+                type: integer
+    
+    # ==================== Authentication Schemas ====================
+    
+    LoginRequest:
+      type: object
+      required:
+        - email
+        - password
+      properties:
+        email:
+          type: string
+          format: email
+        password:
+          type: string
+          format: password
+          minLength: 12
+    
+    LoginResponse:
+      type: object
+      required:
+        - accessToken
+        - refreshToken
+        - expiresIn
+        - user
+      properties:
+        accessToken:
+          type: string
+        refreshToken:
+          type: string
+        expiresIn:
+          type: integer
+          description: Token expiration in seconds
+        user:
+          $ref: '#/components/schemas/User'
+    
+    RefreshRequest:
+      type: object
+      required:
+        - refreshToken
+      properties:
+        refreshToken:
+          type: string
+    
+    TokenResponse:
+      type: object
+      required:
+        - accessToken
+        - expiresIn
+      properties:
+        accessToken:
+          type: string
+        expiresIn:
+          type: integer
+    
+    # ==================== User Schemas ====================
+    
+    User:
+      type: object
+      required:
+        - id
+        - email
+        - role
+      properties:
+        id:
+          type: string
+          format: uuid
+        email:
+          type: string
+          format: email
+        fullName:
+          type: string
+        role:
+          type: string
+          enum:
+            - ADMIN
+            - VIEWER
+        isActive:
+          type: boolean
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+    
+    # ==================== Error Schema ====================
+    
+    Error:
+      type: object
+      required:
+        - error
+        - message
+        - statusCode
+      properties:
+        error:
+          type: string
+        message:
+          type: string
+        statusCode:
+          type: integer
+        details:
+          type: array
+          items:
+            type: object
+            properties:
+              field:
+                type: string
+              message:
+                type: string
+
+security:
+  - bearerAuth: []

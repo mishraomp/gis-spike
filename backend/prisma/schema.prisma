@@ -1,0 +1,124 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+  schemas  = ["protected_lands", "public"]
+}
+
+/// User reference from Keycloak
+/// All user data (email, name, roles) is stored in Keycloak
+/// This table only stores Keycloak user IDs for foreign key relationships
+model User {
+  id           String          @id
+  createdAt    DateTime        @default(now()) @map("created_at")
+  updatedAt    DateTime        @default(now()) @updatedAt @map("updated_at")
+  activityLogs ActivityLog[]
+  createdAreas ProtectedArea[] @relation("CreatedAreas")
+  updatedAreas ProtectedArea[] @relation("UpdatedAreas")
+
+  @@index([id])
+  @@map("users")
+  @@schema("protected_lands")
+}
+
+model ProtectedArea {
+  id                String                  @id @default(uuid())
+  name              String                  @db.VarChar(255)
+  description       String?
+  protectionType    ProtectionType          @map("protection_type")
+  protectionStatus  ProtectionStatus        @default(ACTIVE) @map("protection_status")
+  geometry          Unsupported("geometry")
+  areaSqKm          Decimal?                @map("area_sq_km") @db.Decimal(10, 2)
+  establishedDate   DateTime?               @map("established_date") @db.Date
+  managingAuthority String?                 @map("managing_authority") @db.VarChar(255)
+  legalReference    String?                 @map("legal_reference") @db.VarChar(255)
+  createdAt         DateTime                @default(now()) @map("created_at")
+  updatedAt         DateTime                @default(now()) @updatedAt @map("updated_at")
+  createdBy         String?                 @map("created_by")
+  updatedBy         String?                 @map("updated_by")
+  creator           User?                   @relation("CreatedAreas", fields: [createdBy], references: [id])
+  updater           User?                   @relation("UpdatedAreas", fields: [updatedBy], references: [id])
+
+  @@index([name])
+  @@index([protectionType])
+  @@index([protectionStatus])
+  @@index([geometry], map: "idx_protected_areas_geometry", type: Gist)
+  @@map("protected_areas")
+  @@schema("protected_lands")
+}
+
+model ActivityLog {
+  id           String   @id @default(uuid())
+  userId       String?  @map("user_id")
+  action       String   @db.VarChar(50)
+  resourceType String   @map("resource_type") @db.VarChar(50)
+  resourceId   String?  @map("resource_id")
+  details      Json?
+  createdAt    DateTime @default(now()) @map("created_at")
+  user         User?    @relation(fields: [userId], references: [id])
+
+  @@index([userId])
+  @@index([createdAt])
+  @@map("activity_log")
+  @@schema("protected_lands")
+}
+
+model flyway_schema_history {
+  installed_rank Int      @id(map: "flyway_schema_history_pk")
+  version        String?  @db.VarChar(50)
+  description    String   @db.VarChar(200)
+  type           String   @db.VarChar(20)
+  script         String   @db.VarChar(1000)
+  checksum       Int?
+  installed_by   String   @db.VarChar(100)
+  installed_on   DateTime @default(now()) @db.Timestamp(6)
+  execution_time Int
+  success        Boolean
+
+  @@index([success], map: "flyway_schema_history_s_idx")
+  @@schema("protected_lands")
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model spatial_ref_sys {
+  srid      Int     @id
+  auth_name String? @db.VarChar(256)
+  auth_srid Int?
+  srtext    String? @db.VarChar(2048)
+  proj4text String? @db.VarChar(2048)
+
+  @@schema("public")
+}
+
+enum UserRole {
+  ADMIN
+  VIEWER
+
+  @@map("user_role")
+  @@schema("protected_lands")
+}
+
+enum ProtectionType {
+  NATIONAL_PARK
+  WILDLIFE_SANCTUARY
+  MARINE_RESERVE
+  NATURE_RESERVE
+  CONSERVATION_AREA
+  PROTECTED_LANDSCAPE
+  HABITAT_SPECIES_MANAGEMENT
+
+  @@map("protection_type")
+  @@schema("protected_lands")
+}
+
+enum ProtectionStatus {
+  ACTIVE
+  PROPOSED
+  DECOMMISSIONED
+
+  @@map("protection_status")
+  @@schema("protected_lands")
+}
